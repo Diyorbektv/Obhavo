@@ -1,0 +1,307 @@
+name: Build Ob-havo APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Versiya raqami (har yangilaganda 1 taga oshiring)'
+        required: true
+        default: '2'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Pillow
+        run: python3 -m pip install --quiet pillow || python3 -m pip install --break-system-packages --quiet pillow
+
+      - name: Prepare Assets
+        run: |
+          mkdir -p app/src/main/assets
+          cp index.html app/src/main/assets/index.html
+
+      - name: Restore or Create Persistent Keystore
+        uses: actions/cache@v4
+        with:
+          path: persistent_keystore.jks
+          key: obhavo-signing-key-v1
+
+      - name: Build & Sign Ob-havo APK with Widget
+        env:
+          VER_CODE: ${{ github.event.inputs.version_code }}
+        run: |
+          set -e
+          python3 - << 'PY'
+          import os
+          from PIL import Image
+
+          os.makedirs("app/src/main/res/drawable", exist_ok=True)
+          os.makedirs("app/src/main/res/layout", exist_ok=True)
+          os.makedirs("app/src/main/res/xml", exist_ok=True)
+          os.makedirs("app/src/main/java/uz/diyorbektv/obhavo", exist_ok=True)
+
+          if os.path.exists("icon.png"):
+              im = Image.open("icon.png").convert("RGBA").resize((192, 192), Image.LANCZOS)
+              im.save("app/src/main/res/drawable/icon.png")
+          else:
+              icon = Image.new("RGBA", (192, 192), (30, 136, 229, 255))
+              icon.save("app/src/main/res/drawable/icon.png")
+
+          vcode = os.environ.get("VER_CODE", "2")
+          manifest = f'''<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="uz.diyorbektv.obhavo"
+              android:versionCode="{vcode}"
+              android:versionName="1.{vcode}">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34" />
+              <application android:label="Ob-havo"
+                  android:icon="@drawable/icon"
+                  android:usesCleartextTraffic="true"
+                  android:hardwareAccelerated="true">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:theme="@android:style/Theme.NoTitleBar">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <receiver android:name=".WeatherWidget" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                      </intent-filter>
+                      <meta-data android:name="android.appwidget.provider"
+                          android:resource="@xml/widget_info" />
+                  </receiver>
+              </application>
+          </manifest>'''
+
+          widget_bg = '''<?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android">
+              <gradient android:startColor="#E60F172A" android:endColor="#E61E3A8A" android:angle="135" />
+              <corners android:radius="20dp" />
+              <stroke android:width="1dp" android:color="#4060A5FA" />
+          </shape>'''
+
+          widget_layout = '''<?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:id="@+id/widget_root"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@drawable/widget_bg"
+              android:orientation="horizontal"
+              android:gravity="center_vertical"
+              android:padding="14dp">
+              <LinearLayout
+                  android:layout_width="0dp"
+                  android:layout_height="wrap_content"
+                  android:layout_weight="1"
+                  android:orientation="vertical">
+                  <TextClock
+                      android:id="@+id/widget_clock"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:format24Hour="HH:mm"
+                      android:format12Hour="HH:mm"
+                      android:textColor="#FFFFFF"
+                      android:textSize="32sp"
+                      android:textStyle="bold" />
+                  <TextClock
+                      android:id="@+id/widget_date"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:format24Hour="dd.MM.yyyy"
+                      android:format12Hour="dd.MM.yyyy"
+                      android:textColor="#93C5FD"
+                      android:textSize="13sp" />
+                  <TextView
+                      android:id="@+id/widget_city"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:text="O'zbekiston • Yangilanmoqda..."
+                      android:textColor="#CBD5E1"
+                      android:textSize="11sp"
+                      android:layout_marginTop="4dp" />
+              </LinearLayout>
+              <LinearLayout
+                  android:layout_width="wrap_content"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:gravity="end">
+                  <TextView
+                      android:id="@+id/widget_temp"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:text="--°"
+                      android:textColor="#38BDF8"
+                      android:textSize="34sp"
+                      android:textStyle="bold" />
+                  <TextView
+                      android:id="@+id/widget_desc"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:text="Ob-havo"
+                      android:textColor="#E2E8F0"
+                      android:textSize="13sp" />
+              </LinearLayout>
+          </LinearLayout>'''
+
+          widget_info = '''<?xml version="1.0" encoding="utf-8"?>
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+              android:minWidth="250dp"
+              android:minHeight="110dp"
+              android:updatePeriodMillis="3600000"
+              android:initialLayout="@layout/widget_layout"
+              android:resizeMode="horizontal|vertical"
+              android:widgetCategory="home_screen" />'''
+
+          main_java = '''package uz.diyorbektv.obhavo;
+          import android.app.Activity;
+          import android.appwidget.AppWidgetManager;
+          import android.content.ComponentName;
+          import android.content.Intent;
+          import android.os.Bundle;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  WebView wv = new WebView(this);
+                  wv.setBackgroundColor(0xFF0F172A);
+                  WebSettings s = wv.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setAllowFileAccess(true);
+                  s.setAllowFileAccessFromFileURLs(true);
+                  s.setAllowUniversalAccessFromFileURLs(true);
+                  wv.setWebViewClient(new WebViewClient());
+                  wv.loadUrl("file:///android_asset/index.html");
+                  setContentView(wv);
+
+                  Intent intent = new Intent(this, WeatherWidget.class);
+                  intent.setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE);
+                  int[] ids = AppWidgetManager.getInstance(getApplication()).getAppWidgetIds(new ComponentName(getApplication(), WeatherWidget.class));
+                  intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids);
+                  sendBroadcast(intent);
+              }
+          }'''
+
+          widget_java = '''package uz.diyorbektv.obhavo;
+          import android.app.PendingIntent;
+          import android.appwidget.AppWidgetManager;
+          import android.appwidget.AppWidgetProvider;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.os.Build;
+          import android.widget.RemoteViews;
+          import org.json.JSONObject;
+          import java.io.BufferedReader;
+          import java.io.InputStreamReader;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+          import java.text.SimpleDateFormat;
+          import java.util.Date;
+          import java.util.Locale;
+
+          public class WeatherWidget extends AppWidgetProvider {
+              @Override
+              public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
+                  for (int appWidgetId : appWidgetIds) {
+                      updateAppWidget(context, appWidgetManager, appWidgetId);
+                  }
+              }
+
+              static void updateAppWidget(final Context context, final AppWidgetManager appWidgetManager, final int appWidgetId) {
+                  final RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_layout);
+                  Intent intent = new Intent(context, MainActivity.class);
+                  int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                      flags |= PendingIntent.FLAG_IMMUTABLE;
+                  }
+                  PendingIntent pendingIntent = PendingIntent.getActivity(context, 0, intent, flags);
+                  views.setOnClickPendingIntent(R.id.widget_root, pendingIntent);
+                  appWidgetManager.updateAppWidget(appWidgetId, views);
+
+                  new Thread(new Runnable() {
+                      @Override
+                      public void run() {
+                          try {
+                              URL url = new URL("https://api.open-meteo.com/v1/forecast?latitude=40.27&longitude=70.82&current_weather=true");
+                              HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                              conn.setConnectTimeout(8000);
+                              conn.setReadTimeout(8000);
+                              BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+                              StringBuilder sb = new StringBuilder();
+                              String line;
+                              while ((line = reader.readLine()) != null) sb.append(line);
+                              reader.close();
+
+                              JSONObject json = new JSONObject(sb.toString());
+                              JSONObject cw = json.getJSONObject("current_weather");
+                              double temp = cw.getDouble("temperature");
+                              int code = cw.getInt("weathercode");
+
+                              String desc = "Ochiq havo";
+                              if (code == 1 || code == 2) desc = "Biroz bulutli";
+                              else if (code == 3) desc = "Bulutli";
+                              else if (code == 45 || code == 48) desc = "Tuman";
+                              else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) desc = "Yomg'ir";
+                              else if ((code >= 71 && code <= 77) || code == 85 || code == 86) desc = "Qor";
+                              else if (code >= 95) desc = "Momaqaldiroq";
+
+                              String timeStr = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
+                              String tempStr = (temp > 0 ? "+" : "") + Math.round(temp) + "°";
+
+                              views.setTextViewText(R.id.widget_temp, tempStr);
+                              views.setTextViewText(R.id.widget_desc, desc);
+                              views.setTextViewText(R.id.widget_city, "Yangilandi: " + timeStr);
+                              appWidgetManager.updateAppWidget(appWidgetId, views);
+                          } catch (Exception e) {
+                              views.setTextViewText(R.id.widget_city, "Internetni tekshiring");
+                              appWidgetManager.updateAppWidget(appWidgetId, views);
+                          }
+                      }
+                  }).start();
+              }
+          }'''
+
+          with open("app/src/main/AndroidManifest.xml", "w") as f: f.write(manifest.strip())
+          with open("app/src/main/res/drawable/widget_bg.xml", "w") as f: f.write(widget_bg.strip())
+          with open("app/src/main/res/layout/widget_layout.xml", "w") as f: f.write(widget_layout.strip())
+          with open("app/src/main/res/xml/widget_info.xml", "w") as f: f.write(widget_info.strip())
+          with open("app/src/main/java/uz/diyorbektv/obhavo/MainActivity.java", "w") as f: f.write(main_java.strip())
+          with open("app/src/main/java/uz/diyorbektv/obhavo/WeatherWidget.java", "w") as f: f.write(widget_java.strip())
+          PY
+
+          mkdir -p build/compiled_res build/classes build/dex build/gen
+          PLATFORM=$(ls -d $ANDROID_HOME/platforms/android-* | sort -V | tail -n 1)
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          JAR="$PLATFORM/android.jar"
+
+          "$BUILD_TOOLS/aapt2" compile --dir app/src/main/res -o build/compiled_res/
+          "$BUILD_TOOLS/aapt2" link -o build/unsigned.apk -I "$JAR" --manifest app/src/main/AndroidManifest.xml -A app/src/main/assets build/compiled_res/*.flat --java build/gen --auto-add-overlay
+
+          javac -source 1.8 -target 1.8 -bootclasspath "$JAR" -d build/classes build/gen/uz/diyorbektv/obhavo/R.java app/src/main/java/uz/diyorbektv/obhavo/MainActivity.java app/src/main/java/uz/diyorbektv/obhavo/WeatherWidget.java
+          "$BUILD_TOOLS/d8" --lib "$JAR" --output build/dex $(find build/classes -name "*.class")
+          cd build/dex && zip -u ../unsigned.apk classes.dex && cd ../..
+          "$BUILD_TOOLS/zipalign" -f 4 build/unsigned.apk build/aligned.apk
+
+          if [ ! -f persistent_keystore.jks ]; then
+            keytool -genkeypair -v -keystore persistent_keystore.jks -storepass diyorbek123 -alias obhavokey -keypass diyorbek123 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=DiyorbekTV,O=Obhavo,C=UZ"
+          fi
+
+          "$BUILD_TOOLS/apksigner" sign --ks persistent_keystore.jks --ks-pass pass:diyorbek123 --out Ob-havo.apk build/aligned.apk
+
+      - name: Upload Ob-havo APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ob-havo-v${{ github.event.inputs.version_code }}
+          path: Ob-havo.apk
