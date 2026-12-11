@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="uz"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ob-havo — DiyorbekTV</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{overscroll-behavior-y:contain;font-family:system-ui,sans-serif;color:#fff;background:#0b1630;min-height:100vh;padding:16px 14px 30px}
+#bg,#tint,canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#bg{background:#0b1630;z-index:-3}
+#tint{z-index:-2;transition:background 1s}canvas{z-index:-1}
+main{max-width:420px;margin:auto}
+.card{background:#0b163099;backdrop-filter:blur(10px);border:1px solid #ffffff26;border-radius:22px;padding:16px;margin-bottom:12px}
+.center{text-align:center}
+#soat{font-size:42px;font-weight:800;font-variant-numeric:tabular-nums}
+.mut{color:#cbd5e1;font-size:13px}
+.row{display:flex;gap:8px;justify-content:space-between;align-items:center}
+button,select{font:inherit;font-weight:700;color:#fff;background:#0b1630cc;border:1px solid #ffffff30;border-radius:14px;padding:12px}
+.tabs{margin-bottom:12px}.tabs button{flex:1}.tabs .on{background:#38bdf8;color:#06203a}
+select{width:100%}
+#icon{font-size:76px;display:inline-block;animation:float 3s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-10px) rotate(4deg)}}
+#temp{font-size:72px;font-weight:800;line-height:1}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.grid div{background:#ffffff14;border-radius:14px;padding:9px;font-size:12px}.grid b{display:block;font-size:16px}
+#hours{display:flex;gap:8px;overflow-x:auto}
+#hours div{min-width:58px;text-align:center;background:#ffffff14;border-radius:30px;padding:10px 4px;font-size:13px}
+.day{display:grid;grid-template-columns:44px 30px 34px 1fr 34px;gap:8px;align-items:center;padding:7px 0}
+.bar{height:6px;border-radius:6px;background:#ffffff1f;position:relative}
+.bar i{position:absolute;top:0;bottom:0;border-radius:6px;background:linear-gradient(90deg,#38bdf8,#fbbf24)}
+.hide{display:none}
+main{zoom:1.15}.mut,small{font-size:15px}
+.card{background:#0f2a4a55}
+#tint{opacity:.85}
+#hours small{display:block;color:#bae6fd}.dot{display:block;border-top:3px solid #fbbf24}
+.day{grid-template-columns:48px 42px 26px 30px 1fr 30px;gap:5px}
+#info{grid-template-columns:1fr 1fr;margin:0 0 12px}#info .card{margin:0;background:#0f2a4a77;padding:14px;border-radius:20px}.big{font-size:26px!important;margin:8px 0}
+.compass{width:60px;height:60px;border:5px solid #ffffff44;border-radius:50%;display:grid;place-items:center;font-size:26px}.compass span{display:block}
+iframe{width:100%;height:300px;border:0;border-radius:16px;margin-top:10px}
+@media (prefers-reduced-motion:reduce){#icon{animation:none}}
+</style></head><body>
+<div id="bg"></div><div id="tint"></div><canvas id="sky"></canvas>
+<main>
+<div class="card center"><div id="soat"></div><div id="sana" class="mut"></div></div>
+<div class="row tabs"><button id="t0" class="on" onclick="tab(0)">🌤️ Ob-havo</button><button id="t1" onclick="tab(1)">💵 Valyuta</button></div>
+<div class="row tabs"><select id="lang" onchange="lang(this.value)"><option value="uz">O'zbekcha</option><option value="cy">Ўзбекча</option><option value="ru">Русский</option></select><button onclick="gps()">📍 Mening joyim</button></div>
+<section id="s0">
+ <div class="card center">
+  <select id="city" onchange="pick()"></select>
+  <div id="icon">⏳</div><div id="temp">--°</div><div id="desc">Yuklanmoqda...</div><div id="mm"></div><div id="upd" class="mut"></div>
+  
+ </div>
+ <div class="card"><div id="hours"></div></div>
+ <div class="card" id="days"></div><div class="grid" id="info"></div><div class="card" id="sun"></div>
+ <div class="card" id="air"></div><div class="card" id="namoz"></div><div class="card hide" id="azan"></div>
+ <div class="card"><b>Ob-havo xaritasi</b><iframe id="map" title="xarita"></iframe></div>
+</section>
+<section id="s1" class="card hide">Yuklanmoqda...</section>
+</main>
+<script>
+const $=id=>document.getElementById(id), R=Math.round;
+const CITIES={"Yaypan":"40.3758,70.8156","Qo'qon":"40.5286,70.9425","Farg'ona":"40.3842,71.7843","Andijon":"40.7821,72.3442","Namangan":"40.9983,71.6726","Toshkent":"41.2995,69.2401","Samarqand":"39.6542,66.9597","Buxoro":"39.7747,64.4286","Navoiy":"40.0844,65.3792","Jizzax":"40.1158,67.8422","Guliston":"40.4897,68.7842","Qarshi":"38.8606,65.7891","Termiz":"37.2242,67.2783","Urganch":"41.55,60.6333","Nukus":"42.4531,59.6103"};
+const W=['Yak','Du','Se','Chor','Pay','Ju','Shan'], FULL=['Yakshanba','Dushanba','Seshanba','Chorshanba','Payshanba','Juma','Shanba'];
+const M=['Yanvar','Fevral','Mart','Aprel','May','Iyun','Iyul','Avgust','Sentabr','Oktabr','Noyabr','Dekabr'];
+function load(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function save(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function clock(){const d=new Date();$('soat').textContent=d.toTimeString().slice(0,8);$('sana').textContent=`${d.getDate()}-${M[d.getMonth()]} ${d.getFullYear()}, ${FULL[d.getDay()]}`}
+setInterval(clock,1000);clock();
+function kind(c){return c<=1?'clear':c<=48?'cloud':(c>=71&&c<=77)||c==85||c==86?'snow':c>=95?'storm':'rain'}
+function info(c,day=1){const k=kind(c);
+ if(k=='clear')return[day?'☀️':'🌙','Ochiq osmon'];
+ if(c==45||c==48)return['🌫️','Tuman'];
+ return{cloud:['⛅','Bulutli'],rain:['🌧️',"Yomg'ir"],snow:['❄️','Qor'],storm:['⛈️','Momaqaldiroq']}[k]}
+function render(d,name){
+ const c=d.current,t=d.daily,H=d.hourly,i=info(c.weather_code,c.is_day),n0=t.time.findIndex(x=>x==c.time.slice(0,10)),T=n0<0?0:n0;
+ let s0=H.time.findIndex(x=>x.slice(0,13)==c.time.slice(0,13));if(s0<0)s0=0;
+ $('icon').textContent=i[0];$('temp').textContent=R(c.temperature_2m)+'°';$('desc').textContent=name+' · '+i[1];
+ $('mm').textContent=`↑${R(t.temperature_2m_max[T])}° ↓${R(t.temperature_2m_min[T])}° · Sezilishi ${R(c.apparent_temperature)}°`;
+ const hs=[...Array(24).keys()].map(k=>s0+k).filter(k=>H.time[k]),tv=hs.map(k=>H.temperature_2m[k]),mn=Math.min(...tv),rg=Math.max(...tv)-mn||1;
+ $('hours').innerHTML=hs.map((k,n)=>`<div>${n?H.time[k].slice(11):'Hozir'}<br>${info(H.weather_code[k],H.is_day[k])[0]}<span class="dot" style="margin-top:${(1-(H.temperature_2m[k]-mn)/rg)*30}px;margin-bottom:${(H.temperature_2m[k]-mn)/rg*30}px"><b>${R(H.temperature_2m[k])}°</b></span><small>💧${H.precipitation_probability[k]??0}%</small></div>`).join('');
+ const lo=Math.min(...t.temperature_2m_min),span=Math.max(...t.temperature_2m_max)-lo||1;
+ $('days').innerHTML=t.time.map((x,n)=>{const a=t.temperature_2m_min[n],b=t.temperature_2m_max[n];return`<div class="day"><span>${n==T?'Bugun':n<T?'Kecha':W[new Date(x+'T12:00').getDay()]}</span><small>💧${t.precipitation_probability_max[n]??0}%</small><span>${info(t.weather_code[n])[0]}</span><span class="mut">${R(a)}°</span><span class="bar"><i style="left:${(a-lo)/span*100}%;width:${(b-a)/span*100}%"></i></span><b>${R(b)}°</b></div>`}).join('');
+ const tile=(a,b,x='')=>`<div class="card"><span class="mut">${a}</span><b class="big">${b}</b>${x}</div>`,meter=(p,g)=>`<div class="bar"><i style="left:0;width:${Math.min(p,100)}%;${g?'background:linear-gradient(90deg,#84cc16,#fbbf24,#ef4444)':''}"></i></div>`;
+ const uv=R(t.uv_index_max[T]),w=R(c.wind_speed_10m),yh=H.relative_humidity_2m[s0-24];
+ const rise=t.sunrise[T],set=t.sunset[T],p=Math.max(0,Math.min(1,(new Date(c.time)-new Date(rise))/(new Date(set)-new Date(rise))));
+ const age=((Date.now()-Date.UTC(2000,0,6,18,14))/864e5)%29.53059,m=Math.round(age/29.53059*8)%8;
+ const run=c.weather_code<51&&c.apparent_temperature>5&&c.apparent_temperature<28&&w<25;
+ $('info').innerHTML=tile('UV indeks',uv<3?'Past':uv<6?"O'rtacha":'Yuqori',meter(uv*9,1))
+ +tile('Namlik',c.relative_humidity_2m+'%',meter(c.relative_humidity_2m)+(yh!=null?`<small>${c.relative_humidity_2m<yh?'Kechagidan past':'Kechagidan yuqori'}</small>`:''))
+ +tile('Shamol',w+' km/s',`<div class="compass"><span style="transform:rotate(${c.wind_direction_10m+180}deg)">⬆</span></div>`)
+ +tile('Shudring nuqtasi',R(c.dew_point_2m)+'°')+tile('Bosim',R(c.pressure_msl)+' mbar')+tile("Ko'rinish",R(c.visibility/1000)+' km')
+ +tile('Oy fazasi',['🌑','🌒','🌓','🌔','🌕','🌖','🌗','🌘'][m],`<small>${['Yangi oy',"Hilol","Birinchi chorak","To'lishmoqda","To'lin oy","Kamaymoqda","Oxirgi chorak","So'nggi hilol"][m]}</small>`)
+ +tile('Yugurish',run?'😊 Qulay':'😕 Noqulay');
+ const bx=10+p*280,by=90-4*70*p*(1-p);
+ $('sun').innerHTML=`<svg viewBox="0 0 300 100" width="100%"><path d="M10 90Q150-50 290 90" fill="none" stroke="#fbbf24" stroke-width="3"/><circle cx="${bx}" cy="${by}" r="9" fill="#fbbf24"/></svg><div class="row"><span>Quyosh chiqishi<br><b>${rise.slice(11)}</b></span><span>Quyosh botishi<br><b>${set.slice(11)}</b></span></div>`;
+ const [a,o]=CITIES[$('city').value].split(','),src=`https://embed.windy.com/embed2.html?lat=${a}&lon=${o}&zoom=5&overlay=temp&marker=true`;
+ if($('map').getAttribute('src')!=src)$('map').src=src;
+ scene(kind(c.weather_code),c.is_day)}
+async function weather(){
+ const name=$('city').value,[a,o]=CITIES[name].split(','),key='w2_'+name;extra(a,o);
+ try{
+  const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${a}&longitude=${o}&current=pressure_msl,wind_direction_10m,dew_point_2m,visibility,temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m&hourly=precipitation_probability,relative_humidity_2m,temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_probability_max&timezone=auto&forecast_days=10&past_days=1`);
+  if(!r.ok)throw 0;const d=await r.json();if(name!=$('city').value)return;
+  render(d,name);save(key,JSON.stringify(d));$('upd').textContent='Yangilandi: '+new Date().toTimeString().slice(0,5)
+ }catch(e){const old=load(key);if(old)render(JSON.parse(old),name);else{$('icon').textContent='📡';$('temp').textContent='--°';$('desc').textContent=name;$('info').innerHTML=$('hours').innerHTML=$('days').innerHTML=''}
+  $('upd').textContent=old?"Internet yo'q — oxirgi saqlangan ma'lumot":"Internetni yoqib, qayta urinib ko'ring"}}
+
+const N={Fajr:'Bomdod',Sunrise:'Quyosh',Dhuhr:'Peshin',Asr:'Asr',Maghrib:'Shom',Isha:'Xufton'};
+async function extra(a,o){const n=$('city').value;
+ async function part(id,url,draw){const k=id+n;let d;
+  try{d=await(await fetch(url)).json();draw(d);save(k,JSON.stringify(d))}catch(e){const old=load(k);if(old)draw(JSON.parse(old));else $(id).textContent="Ma'lumot olinmadi"}}
+ part('air',`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${a}&longitude=${o}&current=us_aqi,pm10,pm2_5`,d=>{const c=d.current,q=c.us_aqi;
+  $('air').innerHTML=`<b>Havo sifati: ${q<=50?'🟢 Yaxshi':q<=100?"🟡 O'rtacha":q<=150?'🟠 Sezgirlar uchun zararli':'🔴 Zararli'}</b><div class="mut">Indeks ${q} · Chang PM10: ${c.pm10} · PM2.5: ${c.pm2_5}</div>`});
+ part('namoz',`https://api.aladhan.com/v1/timings/${Math.floor(Date.now()/1000)}?latitude=${a}&longitude=${o}&method=99&methodSettings=15.5,null,15&school=1`,d=>{
+  $('namoz').innerHTML='<b>Namoz vaqtlari (taxminiy)</b>'+Object.keys(N).map(k=>`<div class="row" style="padding:6px 0"><span>${N[k]}</span><b>${d.data.timings[k]}</b></div>`).join('');
+  if(window.Android&&Android.setTimes)Android.setTimes(['Fajr','Dhuhr','Asr','Maghrib','Isha'].map(k=>d.data.timings[k].slice(0,5)).join())})}
+function gps(){if(window.Android&&Android.locate)Android.locate();else if(navigator.geolocation)navigator.geolocation.getCurrentPosition(p=>setPlace(p.coords.latitude,p.coords.longitude),noGps);else noGps()}
+function noGps(){$('upd').textContent="Joylashuv aniqlanmadi. GPS va ruxsatni tekshiring."}
+function addMine(v){CITIES['Mening joyim']=v;if(![...$('city').options].some(x=>x.value=='Mening joyim'))$('city').add(new Option('Mening joyim','Mening joyim'))}
+function setPlace(a,o){const v=a.toFixed(4)+','+o.toFixed(4);save('mine',v);addMine(v);$('city').value='Mening joyim';pick()}
+function azan(){if(!(window.Android&&Android.azanState))return;const[on,has]=Android.azanState().split('|');
+ $('azan').classList.remove('hide');
+ $('azan').innerHTML='<b>🕌 Azon</b>'+['Bomdod','Peshin','Asr','Shom','Xufton'].map((n,i)=>`<div class="row" style="padding:7px 0"><label style="flex:1"><input type="checkbox" ${on[i]=='1'?'checked':''} onchange="Android.setAzan(${i},this.checked)"> ${n}</label><button onclick="Android.pickAzan(${i})">${has[i]=='1'?'✅':'🎵'} Ovoz</button><button onclick="Android.testAzan(${i})">▶</button></div>`).join('')+'<button onclick="Android.stopAzan()" style="width:100%">⏹ To\'xtatish</button>'}
+const RU={"Azon":"Азан","Ovoz":"Звук","To'xtatish":"Стоп","Qo'yib yuboring":"Отпустите","Pastga torting":"Потяните вниз","Yangilanmoqda...":"Обновляется...","Kechagidan past":"Ниже, чем вчера","Kechagidan yuqori":"Выше, чем вчера","Shudring nuqtasi":"Точка росы","Bosim":"Давление","Ko'rinish":"Видимость","Oy fazasi":"Фаза луны","Yugurish":"Бег","Noqulay":"Неудобно","Qulay":"Удобно","Hozir":"Сейчас","Kecha":"Вчера","Past":"Низкий","Yuqori":"Высокий","Ob-havo xaritasi":"Карта погоды","Ob-havo":"Погода","Valyuta":"Валюта","Mening joyim":"Моё место","Sezilishi":"Ощущается","Namlik":"Влажность","Shamol":"Ветер","Quyosh chiqishi":"Восход","Quyosh botishi":"Закат","UV indeks":"УФ-индекс","Ochiq osmon":"Ясно","Bulutli":"Облачно","Tuman":"Туман","Yomg'ir":"Дождь","Qor":"Снег","Momaqaldiroq":"Гроза","Bugun":"Сегодня","Yangilandi":"Обновлено","Havo sifati":"Качество воздуха","Yaxshi":"Хорошее","O'rtacha":"Среднее","Sezgirlar uchun zararli":"Вредно для чувствительных","Zararli":"Вредно","Indeks":"Индекс","Chang":"Пыль","Namoz vaqtlari (taxminiy)":"Время намаза (примерно)","Bomdod":"Фаджр","Peshin":"Зухр","Shom":"Магриб","Xufton":"Иша","Quyosh":"Восход","Asr":"Аср","Markaziy bank kurslari":"Курсы Центробанка","km/s":"км/ч","so'm":"сум"};
+const C={"o'":"ў","g'":"ғ",sh:"ш",ch:"ч",yo:"ё",yu:"ю",ya:"я",a:"а",b:"б",d:"д",e:"е",f:"ф",g:"г",h:"ҳ",i:"и",j:"ж",k:"к",l:"л",m:"м",n:"н",o:"о",p:"п",q:"қ",r:"р",s:"с",t:"т",u:"у",v:"в",x:"х",y:"й",z:"з"};
+function cyr(t){return t.replace(/\b(USD|EUR|RUB|KZT|GBP|CNY|TRY|UV|PM[\d.]+)\b|o'|g'|sh|ch|yo|yu|ya|[a-z]/gi,(m,keep)=>{if(keep)return m;const c=C[m.toLowerCase()]||m;return m[0]!=m[0].toLowerCase()?c.toUpperCase():c})}
+const keys=Object.keys(RU).sort((a,b)=>b.length-a.length);
+let L=load('lang')||'uz';
+const tr=t=>L=='cy'?cyr(t):L=='ru'?keys.reduce((r,k)=>r.split(k).join(RU[k]),t):t;
+const mo=new MutationObserver(translate);
+function translate(){mo.disconnect();const w=document.createTreeWalker(document.querySelector('main'),NodeFilter.SHOW_TEXT);let n;
+ while(n=w.nextNode()){if(n.parentNode.closest('#lang'))continue;if(n.nodeValue!==n.out)n.src=n.nodeValue;n.out=tr(n.src);if(n.nodeValue!==n.out)n.nodeValue=n.out}
+ mo.observe(document.querySelector('main'),{subtree:true,childList:true,characterData:true})}
+function lang(v){L=v;save('lang',v);translate()}
+function pick(){const n=$('city').value;save('city',n);if(window.Android)Android.setCity(n,...CITIES[n].split(','));weather()}
+async function money(){
+ try{const d=await(await fetch('https://cbu.uz/uz/arkhiv-kursov-valyut/json/')).json();
+  $('s1').innerHTML='<b>Markaziy bank kurslari</b>'+['USD','EUR','RUB','KZT','GBP','CNY','TRY'].map(k=>{const v=d.find(x=>x.Ccy==k);if(!v)return'';const f=+v.Diff;return`<div class="row" style="padding:11px 0;border-bottom:1px solid #ffffff1f"><span><b>1 ${k}</b><br><span class="mut">${v.CcyNm_UZ}</span></span><span style="text-align:right"><b>${v.Rate} so'm</b><br><span style="color:${f<0?'#f87171':'#4ade80'}">${f<0?'▼':'▲'} ${Math.abs(f)}</span></span></div>`}).join('')
+ }catch(e){$('s1').textContent="Kurslarni yuklab bo'lmadi. Internetni tekshirib, tugmani qayta bosing."}}
+function tab(n){[0,1].forEach(i=>{$('s'+i).classList.toggle('hide',i!=n);$('t'+i).classList.toggle('on',i==n)});if(n)money()}
+const cv=$('sky'),g=cv.getContext('2d');let P=[],mode='clear',day=1;
+function scene(k,d){mode=k;day=d;cv.width=innerWidth;cv.height=innerHeight;
+ $('tint').style.background={clear:d?'linear-gradient(#2f80ed,#8fd0f4 45%,#4f9d69)':'#020617bb',cloud:d?'linear-gradient(#4a82c4,#9cc3e6 45%,#5d8f78)':'linear-gradient(#111c33,#334766)',rain:'#0f172aaa',storm:'#1e1b4bbb',snow:'#47556988'}[k];
+ P=[...Array({rain:130,storm:160,snow:90,cloud:9,clear:d?14:90}[k])].map(()=>({x:Math.random()*cv.width,y:Math.random()*cv.height,s:Math.random()+.4}))}
+function draw(t){g.clearRect(0,0,cv.width,cv.height);
+ for(const p of P){g.beginPath();
+  if(mode=='rain'||mode=='storm'){g.strokeStyle='#bae6fd99';g.moveTo(p.x,p.y);g.lineTo(p.x-3,p.y+16*p.s);g.stroke();p.y+=11*p.s;p.x-=2}
+  else if(mode=='cloud'){g.fillStyle='#ffffff12';for(let j=0;j<3;j++)g.arc(p.x+j*38,p.y-(j==1?20:0),38*p.s,0,7);g.fill();p.x+=.35*p.s}
+  else{const snow=mode=='snow';g.globalAlpha=snow?.9:.35+.5*Math.abs(Math.sin(t/900+p.x));g.fillStyle=!snow&&day?'#fde68a':'#fff';g.arc(p.x,p.y,p.s*(snow?3:1.6),0,7);g.fill();g.globalAlpha=1;if(snow){p.y+=p.s;p.x+=Math.sin(t/700+p.y/40)}else if(day)p.y-=.2*p.s}
+  if(p.y>cv.height)p.y=-20;if(p.y<-20)p.y=cv.height;if(p.x>cv.width+80)p.x=-120;if(p.x<-120)p.x=cv.width}
+ if(mode=='storm'&&Math.random()<.004){g.fillStyle='#ffffff66';g.fillRect(0,0,cv.width,cv.height)}
+ requestAnimationFrame(draw)}
+$('city').innerHTML=Object.keys(CITIES).map(n=>`<option value="${n}">${n}</option>`).join('');
+if(load('mine'))addMine(load('mine'));
+$('lang').value=L;translate();
+if(CITIES[load('city')])$('city').value=load('city');
+scene('clear',1);if(!matchMedia('(prefers-reduced-motion:reduce)').matches)requestAnimationFrame(draw);
+azan();pick();setInterval(weather,600000);
+const ptr=document.createElement('div');
+ptr.style.cssText='position:fixed;top:8px;left:50%;transform:translateX(-50%);background:#38bdf8;color:#06203a;font-weight:700;padding:8px 16px;border-radius:30px;display:none;z-index:9';
+document.body.append(ptr);
+let y0=null,pull=0,busy=false;
+addEventListener('touchstart',e=>{y0=scrollY<=0&&!busy?e.touches[0].clientY:null;pull=0},{passive:true});
+addEventListener('touchmove',e=>{if(y0===null)return;pull=e.touches[0].clientY-y0;if(pull>20){ptr.style.display='block';ptr.textContent=tr(pull>90?"Qo'yib yuboring":'Pastga torting')}else ptr.style.display='none'},{passive:true});
+addEventListener('touchend',async()=>{if(y0!==null&&pull>90){busy=true;ptr.textContent=tr('Yangilanmoqda...');await Promise.all([weather(),money()]);busy=false}if(!busy)ptr.style.display='none';y0=null});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)weather()});
+addEventListener('online',weather);
+
+</script></body></html>
