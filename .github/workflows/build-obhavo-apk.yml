@@ -1,0 +1,369 @@
+name: Build Ob-havo APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/**', 'icon.png']
+  schedule:
+    - cron: '0 3 */5 * *'
+
+permissions:
+  contents: write
+
+jobs:
+  keep-key:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: persistent_keystore.jks
+          key: obhavo-signing-key-v1
+
+  build:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Pillow
+        run: python3 -m pip install --quiet pillow || python3 -m pip install --break-system-packages --quiet pillow
+
+      - name: Prepare Assets
+        run: |
+          mkdir -p app/src/main/assets
+          cp index.html app/src/main/assets/index.html
+
+      - name: Restore or Create Persistent Keystore
+        uses: actions/cache@v4
+        with:
+          path: persistent_keystore.jks
+          key: obhavo-signing-key-v1
+
+      - name: Build & Sign Ob-havo APK with Widget
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          export VER_CODE=$((GITHUB_RUN_NUMBER + 100))
+          python3 - << 'PY'
+          import os
+          from PIL import Image
+
+          os.makedirs("app/src/main/res/drawable", exist_ok=True)
+          os.makedirs("app/src/main/res/layout", exist_ok=True)
+          os.makedirs("app/src/main/res/xml", exist_ok=True)
+          os.makedirs("app/src/main/java/uz/diyorbektv/obhavo", exist_ok=True)
+
+          if os.path.exists("icon.png"):
+              im = Image.open("icon.png").convert("RGBA").resize((192, 192), Image.LANCZOS)
+              im.save("app/src/main/res/drawable/icon.png")
+          else:
+              icon = Image.new("RGBA", (192, 192), (30, 136, 229, 255))
+              icon.save("app/src/main/res/drawable/icon.png")
+
+          vcode = os.environ.get("VER_CODE", "3")
+          manifest = f'''<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="uz.diyorbektv.obhavo"
+              android:versionCode="{vcode}"
+              android:versionName="1.{vcode}">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="34" />
+              <application android:label="Ob-havo"
+                  android:icon="@drawable/icon"
+                  android:usesCleartextTraffic="true"
+                  android:hardwareAccelerated="true">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:theme="@android:style/Theme.NoTitleBar">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <receiver android:name=".WeatherWidget" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                      </intent-filter>
+                      <meta-data android:name="android.appwidget.provider"
+                          android:resource="@xml/widget_info" />
+                  </receiver>
+              </application>
+          </manifest>'''
+
+          def put(p,s):
+              open("app/src/main/"+p,"w",encoding="utf-8").write(s.strip())
+          A='xmlns:android="http://schemas.android.com/apk/res/android"'
+          for n,a,b in [("day","0284C7","38BDF8"),("night","0F172A","312E81"),("cloud","334155","64748B"),("rain","0F2942","1D4ED8"),("snow","3B6B8F","7DA7C7")]:
+              put(f"res/drawable/bg_{n}.xml", f'<shape {A}><gradient android:startColor="#F2{a}" android:endColor="#F2{b}" android:angle="45"/><corners android:radius="24dp"/></shape>')
+          def tv(i,size,text="",extra="",tag="TextView"):
+              return f'<{tag} android:id="@+id/{i}" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFF" android:textSize="{size}sp" android:text="{text}" {extra}/>'
+          def line(i):
+              return tv(i,13,"Yangilanmoqda...",'android:maxLines="1"')
+          def flip(i,ms,body,w="match_parent"):
+              return f'<ViewFlipper android:id="@+id/{i}" android:layout_width="{w}" android:layout_height="wrap_content" android:autoStart="true" android:flipInterval="{ms}" android:inAnimation="@android:anim/fade_in" android:outAnimation="@android:anim/fade_out">{body}</ViewFlipper>'
+          clock=tv("clock",36,"",'android:format24Hour="HH:mm" android:format12Hour="HH:mm" android:textStyle="bold"',"TextClock")
+          sec=tv("sec",16,"",'android:format24Hour=":ss" android:format12Hour=":ss"',"TextClock")
+          date=tv("date",12,"",'android:format24Hour="EEEE, d-MMMM" android:format12Hour="EEEE, d-MMMM"',"TextClock")
+          icons=flip("anim",900,tv("icon1",34,"⛅")+tv("icon2",30,"✨",'android:paddingTop="6dp"'),"52dp")
+          row='android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"'
+          put("res/layout/widget_layout.xml", f'''<LinearLayout {A} android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="12dp" android:background="@drawable/bg_day">
+          <LinearLayout {row}>
+          <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical"><LinearLayout {row}>{clock}{sec}</LinearLayout>{date}</LinearLayout>
+          {icons}{tv("temp",34,"--°",'android:textStyle="bold"')}
+          </LinearLayout>
+          {flip("pages",4000,line("p1")+line("p2")+line("p3")+line("p4")+line("p5"))}
+          <LinearLayout {row}><TextView android:id="@+id/city" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textColor="#DDEEFF" android:textSize="11sp"/>{tv("refresh",20,"⟳",'android:paddingLeft="16dp" android:paddingRight="4dp"')}</LinearLayout>
+          </LinearLayout>''')
+          put("res/xml/widget_info.xml", f'<appwidget-provider {A} android:minWidth="250dp" android:minHeight="110dp" android:updatePeriodMillis="1800000" android:initialLayout="@layout/widget_layout" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>')
+
+          main_java='''package uz.diyorbektv.obhavo;
+          import android.app.*;
+          import android.content.*;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.webkit.*;
+          import java.io.*;
+          import org.json.JSONObject;
+          public class MainActivity extends Activity {
+            WebView wv;
+            long last = 0;
+            int ver = 0;
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              try { ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Exception e) {}
+              wv = new WebView(this);
+              wv.setBackgroundColor(0xFF0B1630);
+              WebSettings s = wv.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setAllowFileAccess(true);
+              s.setAllowUniversalAccessFromFileURLs(true);
+              wv.addJavascriptInterface(this, "Android");
+              if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+              wv.setWebViewClient(new WebViewClient());
+              load();
+              setContentView(wv);
+            }
+            File page() { return new File(getFilesDir(), "index-" + ver + ".html"); }
+            void load() { wv.loadUrl(page().exists() ? "file://" + page().getAbsolutePath() : "file:///android_asset/index.html"); }
+            @Override protected void onResume() {
+              super.onResume();
+              if (System.currentTimeMillis() - last < 3600000) return;
+              last = System.currentTimeMillis();
+              new Thread(new Runnable() { public void run() { updatePage(); checkApk(); } }).start();
+            }
+            void updatePage() {
+              try {
+                String h = WeatherWidget.get("https://raw.githubusercontent.com/__REPO__/__BRANCH__/index.html");
+                if (!h.trim().endsWith("</html>")) return;
+                String old = "";
+                if (page().exists()) { BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(page()), "UTF-8")); String l; StringBuilder x = new StringBuilder(); while ((l = r.readLine()) != null) x.append(l); r.close(); old = x.toString(); }
+                if (h.equals(old)) return;
+                File tmp = new File(getFilesDir(), "tmp.html");
+                Writer w = new OutputStreamWriter(new FileOutputStream(tmp), "UTF-8"); w.write(h); w.close();
+                if (tmp.renameTo(page())) runOnUiThread(new Runnable() { public void run() { load(); } });
+              } catch (Exception e) {}
+            }
+            void checkApk() {
+              try {
+                JSONObject j = new JSONObject(WeatherWidget.get("https://api.github.com/repos/__REPO__/releases/latest"));
+                if (Integer.parseInt(j.getString("tag_name").substring(1)) <= ver) return;
+                final String url = j.getJSONArray("assets").getJSONObject(0).getString("browser_download_url");
+                runOnUiThread(new Runnable() { public void run() {
+                  if (isFinishing()) return;
+                  new AlertDialog.Builder(MainActivity.this).setTitle("Yangi versiya chiqdi").setMessage("Hozir yuklab olasizmi?")
+                    .setPositiveButton("Yuklab olish", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int n) { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } })
+                    .setNegativeButton("Keyinroq", null).show();
+                }});
+              } catch (Exception e) {}
+            }
+            @JavascriptInterface public void locate() {
+              runOnUiThread(new Runnable() { public void run() {
+                if (android.os.Build.VERSION.SDK_INT >= 23 && checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION") != 0) {
+                  requestPermissions(new String[]{"android.permission.ACCESS_COARSE_LOCATION"}, 2);
+                } else find();
+              }});
+            }
+            @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+              if (code == 2) { if (r.length > 0 && r[0] == 0) find(); else js("noGps()"); }
+            }
+            void js(String s) { wv.evaluateJavascript(s, null); }
+            void place(android.location.Location l) { js("setPlace(" + l.getLatitude() + "," + l.getLongitude() + ")"); }
+            void find() {
+              try {
+                android.location.LocationManager m = (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+                String pr = android.location.LocationManager.NETWORK_PROVIDER;
+                android.location.Location l = m.getLastKnownLocation(pr);
+                if (l != null) { place(l); return; }
+                if (!m.isProviderEnabled(pr)) { js("noGps()"); return; }
+                m.requestSingleUpdate(pr, new android.location.LocationListener() {
+                  public void onLocationChanged(android.location.Location x) { place(x); }
+                  public void onStatusChanged(String a, int b, Bundle c) {}
+                  public void onProviderEnabled(String a) {}
+                  public void onProviderDisabled(String a) {}
+                }, null);
+              } catch (Exception e) { js("noGps()"); }
+            }
+            @JavascriptInterface public void setCity(String name, String lat, String lon) {
+              getSharedPreferences("w", 0).edit().putString("city", name).putString("lat", lat).putString("lon", lon).apply();
+              sendBroadcast(new Intent(this, WeatherWidget.class).setAction(WeatherWidget.REFRESH));
+            }
+          }'''
+          main_java = main_java.replace("__REPO__", os.environ["GITHUB_REPOSITORY"]).replace("__BRANCH__", os.environ["GITHUB_REF_NAME"])
+
+          widget_java='''package uz.diyorbektv.obhavo;
+          import android.app.PendingIntent;
+          import android.appwidget.*;
+          import android.content.*;
+          import android.widget.RemoteViews;
+          import org.json.*;
+          import java.io.*;
+          import java.net.*;
+          import java.util.*;
+          import java.text.SimpleDateFormat;
+          public class WeatherWidget extends AppWidgetProvider {
+            static final String REFRESH = "uz.diyorbektv.obhavo.REFRESH";
+            @Override public void onReceive(final Context c, Intent i) {
+              String a = i.getAction();
+              if (!REFRESH.equals(a) && !AppWidgetManager.ACTION_APPWIDGET_UPDATE.equals(a)) { super.onReceive(c, i); return; }
+              final AppWidgetManager m = AppWidgetManager.getInstance(c);
+              final ComponentName me = new ComponentName(c, WeatherWidget.class);
+              if (m.getAppWidgetIds(me).length == 0) return;
+              final PendingResult done = goAsync();
+              new Thread(new Runnable() { public void run() {
+                try { m.updateAppWidget(me, build(c)); } finally { done.finish(); }
+              }}).start();
+            }
+            static String get(String u) throws Exception {
+              HttpURLConnection h = (HttpURLConnection) new URL(u).openConnection();
+              h.setConnectTimeout(4000); h.setReadTimeout(4000);
+              BufferedReader r = new BufferedReader(new InputStreamReader(h.getInputStream(), "UTF-8"));
+              StringBuilder s = new StringBuilder(); String l;
+              while ((l = r.readLine()) != null) s.append(l);
+              r.close(); return s.toString();
+            }
+            static String deg(double t) { long v = Math.round(t); return (v > 0 ? "+" : "") + v + "°"; }
+            static String[] look(int c, boolean day) {
+              if (c <= 1) return new String[]{day ? "☀️" : "🌙", "Ochiq", day ? "day" : "night"};
+              if (c <= 48) return new String[]{c >= 45 ? "🌫️" : "⛅", c >= 45 ? "Tuman" : "Bulutli", day ? "cloud" : "night"};
+              if ((c >= 71 && c <= 77) || c == 85 || c == 86) return new String[]{"❄️", "Qor", "snow"};
+              if (c >= 95) return new String[]{"⛈️", "Momaqaldiroq", "rain"};
+              return new String[]{"🌧️", "Yomg'ir", "rain"};
+            }
+            static void tell(Context c, int id, String title, String text) {
+              SharedPreferences p = c.getSharedPreferences("w", 0);
+              String day = new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date());
+              if (day.equals(p.getString("n" + id, ""))) return;
+              android.app.NotificationManager m = (android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+              android.app.Notification.Builder b;
+              if (android.os.Build.VERSION.SDK_INT >= 26) {
+                m.createNotificationChannel(new android.app.NotificationChannel("w", "Ob-havo", 3));
+                b = new android.app.Notification.Builder(c, "w");
+              } else b = new android.app.Notification.Builder(c);
+              b.setSmallIcon(R.drawable.icon).setContentTitle(title).setContentText(text).setAutoCancel(true)
+                .setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), android.os.Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
+              m.notify(id, b.build());
+              p.edit().putString("n" + id, day).apply();
+            }
+            static RemoteViews build(Context c) {
+              RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_layout);
+              int f = PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+              v.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), f));
+              v.setOnClickPendingIntent(R.id.refresh, PendingIntent.getBroadcast(c, 1, new Intent(c, WeatherWidget.class).setAction(REFRESH), f));
+              SharedPreferences p = c.getSharedPreferences("w", 0);
+              String city = p.getString("city", "Yaypan");
+              try {
+                JSONObject j = new JSONObject(get("https://api.open-meteo.com/v1/forecast?latitude=" + p.getString("lat", "40.3758") + "&longitude=" + p.getString("lon", "70.8156") + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,weather_code&timezone=auto&forecast_days=4"));
+                JSONObject n = j.getJSONObject("current"), d = j.getJSONObject("daily");
+                String[] k = look(n.getInt("weather_code"), n.getInt("is_day") == 1);
+                v.setTextViewText(R.id.temp, deg(n.getDouble("temperature_2m")));
+                v.setTextViewText(R.id.icon1, k[0]);
+                v.setTextViewText(R.id.icon2, k[0]);
+                v.setInt(R.id.widget_root, "setBackgroundResource", c.getResources().getIdentifier("bg_" + k[2], "drawable", c.getPackageName()));
+                v.setTextViewText(R.id.p1, k[1] + " • sezilishi " + deg(n.getDouble("apparent_temperature")));
+                v.setTextViewText(R.id.p2, "💧 " + n.getInt("relative_humidity_2m") + "%   💨 " + Math.round(n.getDouble("wind_speed_10m")) + " km/s");
+                String[] w = {"Yak", "Du", "Se", "Chor", "Pay", "Ju", "Shan"};
+                String s = "";
+                for (int x = 1; x < 4; x++) {
+                  Date day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(d.getJSONArray("time").getString(x));
+                  Calendar cal = Calendar.getInstance(); cal.setTime(day);
+                  s += w[cal.get(Calendar.DAY_OF_WEEK) - 1] + " " + look(d.getJSONArray("weather_code").getInt(x), true)[0] + deg(d.getJSONArray("temperature_2m_max").getDouble(x)) + "   ";
+                }
+                v.setTextViewText(R.id.p3, s);
+                int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+                String[] today = look(d.getJSONArray("weather_code").getInt(0), true);
+                if (hour >= 6 && hour < 11 && (today[2].equals("rain") || today[2].equals("snow")))
+                  tell(c, 1, today[0] + " Bugun " + today[1], today[2].equals("rain") ? "Soyabon olishni unutmang" : "Issiqroq kiyining");
+                if (hour >= 19 && hour < 23) {
+                  String[] tm = look(d.getJSONArray("weather_code").getInt(1), true);
+                  tell(c, 2, "Ertaga " + tm[0] + " " + tm[1], deg(d.getJSONArray("temperature_2m_min").getDouble(1)) + " ... " + deg(d.getJSONArray("temperature_2m_max").getDouble(1)));
+                }
+                v.setTextViewText(R.id.city, "📍 " + city + " • " + new SimpleDateFormat("HH:mm", Locale.US).format(new Date()));
+              } catch (Exception e) {
+                v.setTextViewText(R.id.p1, "Internetni yoqib, ⟳ bosing");
+                v.setTextViewText(R.id.p2, "Ob-havo olinmadi");
+                v.setTextViewText(R.id.p3, "Internet kerak");
+                v.setTextViewText(R.id.city, "📍 " + city);
+              }
+              try {
+                String q = "https://api.aladhan.com/v1/timings/" + (System.currentTimeMillis() / 1000) + "?latitude=" + p.getString("lat", "40.3758") + "&longitude=" + p.getString("lon", "70.8156") + "&method=99&methodSettings=15.5,null,15&school=1";
+                JSONObject t = new JSONObject(get(q)).getJSONObject("data").getJSONObject("timings");
+                String[] id = {"Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"}, nm = {"Bomdod", "Peshin", "Asr", "Shom", "Xufton"};
+                String now = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
+                String next = "Bomdod (ertaga) " + t.getString("Fajr");
+                for (int x = 0; x < 5; x++) if (t.getString(id[x]).compareTo(now) > 0) { next = nm[x] + " " + t.getString(id[x]); break; }
+                v.setTextViewText(R.id.p5, "🕌 Keyingi namoz: " + next);
+              } catch (Exception e) {
+                v.setTextViewText(R.id.p5, "Namoz vaqti olinmadi");
+              }
+              try {
+                JSONArray all = new JSONArray(get("https://cbu.uz/uz/arkhiv-kursov-valyut/json/"));
+                String usd = "", eur = "", rub = "";
+                for (int x = 0; x < all.length(); x++) {
+                  JSONObject o = all.getJSONObject(x);
+                  String code = o.getString("Ccy"), rate = o.getString("Rate");
+                  if (code.equals("USD")) usd = rate;
+                  if (code.equals("EUR")) eur = rate;
+                  if (code.equals("RUB")) rub = rate;
+                }
+                v.setTextViewText(R.id.p4, "💵 " + usd + "  💶 " + eur + "  ₽ " + rub);
+              } catch (Exception e) {
+                v.setTextViewText(R.id.p4, "Valyuta kursi olinmadi");
+              }
+              return v;
+            }
+          }'''
+          with open("app/src/main/AndroidManifest.xml", "w") as f: f.write(manifest.strip())
+          with open("app/src/main/java/uz/diyorbektv/obhavo/MainActivity.java", "w") as f: f.write(main_java.strip())
+          with open("app/src/main/java/uz/diyorbektv/obhavo/WeatherWidget.java", "w") as f: f.write(widget_java.strip())
+          PY
+
+          mkdir -p build/compiled_res build/classes build/dex build/gen
+          PLATFORM=$(ls -d $ANDROID_HOME/platforms/android-* | sort -V | tail -n 1)
+          BUILD_TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          JAR="$PLATFORM/android.jar"
+
+          "$BUILD_TOOLS/aapt2" compile --dir app/src/main/res -o build/compiled_res/
+          "$BUILD_TOOLS/aapt2" link -o build/unsigned.apk -I "$JAR" --manifest app/src/main/AndroidManifest.xml -A app/src/main/assets build/compiled_res/*.flat --java build/gen --auto-add-overlay
+
+          javac -encoding utf-8 -source 1.8 -target 1.8 -bootclasspath "$JAR" -d build/classes build/gen/uz/diyorbektv/obhavo/R.java app/src/main/java/uz/diyorbektv/obhavo/MainActivity.java app/src/main/java/uz/diyorbektv/obhavo/WeatherWidget.java
+          "$BUILD_TOOLS/d8" --lib "$JAR" --output build/dex $(find build/classes -name "*.class")
+          cd build/dex && zip -u ../unsigned.apk classes.dex && cd ../..
+          "$BUILD_TOOLS/zipalign" -f 4 build/unsigned.apk build/aligned.apk
+
+          if [ ! -f persistent_keystore.jks ]; then
+            keytool -genkeypair -v -keystore persistent_keystore.jks -storepass diyorbek123 -alias obhavokey -keypass diyorbek123 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=DiyorbekTV,O=Obhavo,C=UZ"
+          fi
+
+          "$BUILD_TOOLS/apksigner" sign --ks persistent_keystore.jks --ks-pass pass:diyorbek123 --out Ob-havo.apk build/aligned.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$((GITHUB_RUN_NUMBER + 100))" Ob-havo.apk --title "Ob-havo v$((GITHUB_RUN_NUMBER + 100))" --notes "Yangi versiya" --latest
