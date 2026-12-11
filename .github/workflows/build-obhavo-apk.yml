@@ -3,7 +3,7 @@ name: Build Ob-havo APK
 on:
   workflow_dispatch:
   push:
-    paths: ['.github/workflows/**', 'icon.png']
+    paths: ['.github/workflows/**', 'icon.png', 'azon.mp3']
   schedule:
     - cron: '0 3 */5 * *'
 
@@ -70,6 +70,12 @@ jobs:
               android:versionCode="{vcode}"
               android:versionName="1.{vcode}">
               <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+              <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
               <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -93,6 +99,13 @@ jobs:
                       <meta-data android:name="android.appwidget.provider"
                           android:resource="@xml/widget_info" />
                   </receiver>
+                  <service android:name=".AzanService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
+                  <receiver android:name=".Azan" android:exported="false">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED" />
+                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                      </intent-filter>
+                  </receiver>
               </application>
           </manifest>'''
 
@@ -104,7 +117,7 @@ jobs:
           def tv(i,size,text="",extra="",tag="TextView"):
               return f'<{tag} android:id="@+id/{i}" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="#FFFFFF" android:textSize="{size}sp" android:text="{text}" {extra}/>'
           def line(i):
-              return tv(i,13,"Yangilanmoqda...",'android:maxLines="1"')
+              return tv(i,16,"Yangilanmoqda...",'android:maxLines="1"')
           def flip(i,ms,body,w="match_parent"):
               return f'<ViewFlipper android:id="@+id/{i}" android:layout_width="{w}" android:layout_height="wrap_content" android:autoStart="true" android:flipInterval="{ms}" android:inAnimation="@android:anim/fade_in" android:outAnimation="@android:anim/fade_out">{body}</ViewFlipper>'
           clock=tv("clock",36,"",'android:format24Hour="HH:mm" android:format12Hour="HH:mm" android:textStyle="bold"',"TextClock")
@@ -112,15 +125,21 @@ jobs:
           date=tv("date",12,"",'android:format24Hour="EEEE, d-MMMM" android:format12Hour="EEEE, d-MMMM"',"TextClock")
           icons=flip("anim",900,tv("icon1",34,"⛅")+tv("icon2",30,"✨",'android:paddingTop="6dp"'),"52dp")
           row='android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"'
-          put("res/layout/widget_layout.xml", f'''<LinearLayout {A} android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="12dp" android:background="@drawable/bg_day">
+          def col(i,sz):
+              return f'<TextView android:id="@+id/{i}" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center" android:textColor="#FFFFFF" android:textSize="{sz}sp" android:paddingTop="4dp" android:paddingBottom="4dp"/>'
+          put("res/drawable/hl.xml", f'<shape {A}><solid android:color="#CC10A374"/><corners android:radius="10dp"/></shape>')
+          put("res/layout/widget_layout.xml", f'''<LinearLayout {A} android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="10dp" android:background="@drawable/bg_day">
           <LinearLayout {row}>
-          <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical"><LinearLayout {row}>{clock}{sec}</LinearLayout>{date}</LinearLayout>
-          {icons}{tv("temp",34,"--°",'android:textStyle="bold"')}
+          <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical"><LinearLayout {row}>{clock}{sec}</LinearLayout>{tv("date",16)}</LinearLayout>
+          {icons}{tv("temp",36,"--°",'android:textStyle="bold"')}
           </LinearLayout>
-          {flip("pages",4000,line("p1")+line("p2")+line("p3")+line("p4")+line("p5"))}
-          <LinearLayout {row}><TextView android:id="@+id/city" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textColor="#DDEEFF" android:textSize="11sp"/>{tv("refresh",20,"⟳",'android:paddingLeft="16dp" android:paddingRight="4dp"')}</LinearLayout>
+          {line("p1")}
+          <LinearLayout {row}>{"".join(col(f"d{i}",16) for i in range(4))}</LinearLayout>
+          <LinearLayout {row}>{"".join(col(f"n{i}",15) for i in range(5))}</LinearLayout>
+          {flip("pages",4000,line("p2")+line("p4"))}
+          <LinearLayout {row}><TextView android:id="@+id/city" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textColor="#DDEEFF" android:textSize="14sp"/>{tv("refresh",20,"⟳",'android:paddingLeft="16dp" android:paddingRight="4dp"')}</LinearLayout>
           </LinearLayout>''')
-          put("res/xml/widget_info.xml", f'<appwidget-provider {A} android:minWidth="250dp" android:minHeight="110dp" android:updatePeriodMillis="1800000" android:initialLayout="@layout/widget_layout" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>')
+          put("res/xml/widget_info.xml", f'<appwidget-provider {A} android:minWidth="250dp" android:minHeight="180dp" android:updatePeriodMillis="1800000" android:initialLayout="@layout/widget_layout" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>')
 
           main_java='''package uz.diyorbektv.obhavo;
           import android.app.*;
@@ -210,6 +229,34 @@ jobs:
                 }, null);
               } catch (Exception e) { js("noGps()"); }
             }
+            @JavascriptInterface public void setTimes(String t) { getSharedPreferences("w", 0).edit().putString("times", t).apply(); Azan.plan(this); }
+            @JavascriptInterface public void setAzan(int i, boolean on) { getSharedPreferences("w", 0).edit().putBoolean("az" + i, on).apply(); Azan.plan(this); }
+            @JavascriptInterface public String azanState() {
+              String a = "", b = "";
+              for (int i = 0; i < 5; i++) { a += getSharedPreferences("w", 0).getBoolean("az" + i, false) ? "1" : "0"; b += new File(getFilesDir(), "az_" + i).exists() ? "1" : "0"; }
+              return a + "|" + b;
+            }
+            @JavascriptInterface public void pickAzan(int i) { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*"), 100 + i); }
+            @JavascriptInterface public void testAzan(int i) {
+              Intent s = new Intent(this, AzanService.class).putExtra("i", i);
+              if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(s); else startService(s);
+            }
+            @JavascriptInterface public void stopAzan() { stopService(new Intent(this, AzanService.class)); }
+            @Override protected void onActivityResult(final int req, int res, final Intent data) {
+              if (res != RESULT_OK || data == null || req < 100 || req > 104) return;
+              new Thread(new Runnable() { public void run() {
+                try {
+                  File tmp = new File(getFilesDir(), "az_tmp");
+                  InputStream in = getContentResolver().openInputStream(data.getData());
+                  OutputStream out = new FileOutputStream(tmp);
+                  byte[] buf = new byte[8192]; int n;
+                  while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                  in.close(); out.close();
+                  tmp.renameTo(new File(getFilesDir(), "az_" + (req - 100)));
+                  runOnUiThread(new Runnable() { public void run() { js("azan()"); } });
+                } catch (Exception e) {}
+              }}).start();
+            }
             @JavascriptInterface public void setCity(String name, String lat, String lon) {
               getSharedPreferences("w", 0).edit().putString("city", name).putString("lat", lat).putString("lon", lon).apply();
               sendBroadcast(new Intent(this, WeatherWidget.class).setAction(WeatherWidget.REFRESH));
@@ -278,8 +325,11 @@ jobs:
               v.setOnClickPendingIntent(R.id.refresh, PendingIntent.getBroadcast(c, 1, new Intent(c, WeatherWidget.class).setAction(REFRESH), f));
               SharedPreferences p = c.getSharedPreferences("w", 0);
               String city = p.getString("city", "Yaypan");
+              String[] dn = {"Yakshanba", "Dushanba", "Seshanba", "Chorshanba", "Payshanba", "Juma", "Shanba"}, mn = {"yanvar", "fevral", "mart", "aprel", "may", "iyun", "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"};
+              Calendar nowc = Calendar.getInstance();
+              v.setTextViewText(R.id.date, dn[nowc.get(Calendar.DAY_OF_WEEK) - 1] + ", " + nowc.get(Calendar.DAY_OF_MONTH) + "-" + mn[nowc.get(Calendar.MONTH)]);
               try {
-                JSONObject j = new JSONObject(get("https://api.open-meteo.com/v1/forecast?latitude=" + p.getString("lat", "40.3758") + "&longitude=" + p.getString("lon", "70.8156") + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,weather_code&timezone=auto&forecast_days=4"));
+                JSONObject j = new JSONObject(get("https://api.open-meteo.com/v1/forecast?latitude=" + p.getString("lat", "40.3758") + "&longitude=" + p.getString("lon", "70.8156") + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,weather_code&timezone=auto&forecast_days=5"));
                 JSONObject n = j.getJSONObject("current"), d = j.getJSONObject("daily");
                 String[] k = look(n.getInt("weather_code"), n.getInt("is_day") == 1);
                 v.setTextViewText(R.id.temp, deg(n.getDouble("temperature_2m")));
@@ -289,13 +339,12 @@ jobs:
                 v.setTextViewText(R.id.p1, k[1] + " • sezilishi " + deg(n.getDouble("apparent_temperature")));
                 v.setTextViewText(R.id.p2, "💧 " + n.getInt("relative_humidity_2m") + "%   💨 " + Math.round(n.getDouble("wind_speed_10m")) + " km/s");
                 String[] w = {"Yak", "Du", "Se", "Chor", "Pay", "Ju", "Shan"};
-                String s = "";
-                for (int x = 1; x < 4; x++) {
-                  Date day = new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(d.getJSONArray("time").getString(x));
-                  Calendar cal = Calendar.getInstance(); cal.setTime(day);
-                  s += w[cal.get(Calendar.DAY_OF_WEEK) - 1] + " " + look(d.getJSONArray("weather_code").getInt(x), true)[0] + deg(d.getJSONArray("temperature_2m_max").getDouble(x)) + "   ";
+                int[] ids = {R.id.d0, R.id.d1, R.id.d2, R.id.d3};
+                for (int x = 1; x < 5; x++) {
+                  Calendar cal = Calendar.getInstance();
+                  cal.setTime(new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(d.getJSONArray("time").getString(x)));
+                  v.setTextViewText(ids[x - 1], w[cal.get(Calendar.DAY_OF_WEEK) - 1] + "\\n" + look(d.getJSONArray("weather_code").getInt(x), true)[0] + "\\n" + Math.round(d.getJSONArray("temperature_2m_max").getDouble(x)) + "° " + Math.round(d.getJSONArray("temperature_2m_min").getDouble(x)) + "°");
                 }
-                v.setTextViewText(R.id.p3, s);
                 int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
                 String[] today = look(d.getJSONArray("weather_code").getInt(0), true);
                 if (hour >= 6 && hour < 11 && (today[2].equals("rain") || today[2].equals("snow")))
@@ -308,7 +357,7 @@ jobs:
               } catch (Exception e) {
                 v.setTextViewText(R.id.p1, "Internetni yoqib, ⟳ bosing");
                 v.setTextViewText(R.id.p2, "Ob-havo olinmadi");
-                v.setTextViewText(R.id.p3, "Internet kerak");
+                
                 v.setTextViewText(R.id.city, "📍 " + city);
               }
               try {
@@ -316,11 +365,17 @@ jobs:
                 JSONObject t = new JSONObject(get(q)).getJSONObject("data").getJSONObject("timings");
                 String[] id = {"Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"}, nm = {"Bomdod", "Peshin", "Asr", "Shom", "Xufton"};
                 String now = new SimpleDateFormat("HH:mm", Locale.US).format(new Date());
-                String next = "Bomdod (ertaga) " + t.getString("Fajr");
-                for (int x = 0; x < 5; x++) if (t.getString(id[x]).compareTo(now) > 0) { next = nm[x] + " " + t.getString(id[x]); break; }
-                v.setTextViewText(R.id.p5, "🕌 Keyingi namoz: " + next);
+                int[] pid = {R.id.n0, R.id.n1, R.id.n2, R.id.n3, R.id.n4};
+                p.edit().putString("times", t.getString("Fajr") + "," + t.getString("Dhuhr") + "," + t.getString("Asr") + "," + t.getString("Maghrib") + "," + t.getString("Isha")).apply();
+                Azan.plan(c);
+                int next = 0;
+                for (int x = 0; x < 5; x++) if (t.getString(id[x]).compareTo(now) > 0) { next = x; break; }
+                for (int x = 0; x < 5; x++) {
+                  v.setTextViewText(pid[x], nm[x] + "\\n" + t.getString(id[x]));
+                  v.setInt(pid[x], "setBackgroundResource", x == next ? R.drawable.hl : 0);
+                }
               } catch (Exception e) {
-                v.setTextViewText(R.id.p5, "Namoz vaqti olinmadi");
+                v.setTextViewText(R.id.n2, "Namoz ⟳");
               }
               try {
                 JSONArray all = new JSONArray(get("https://cbu.uz/uz/arkhiv-kursov-valyut/json/"));
@@ -340,6 +395,101 @@ jobs:
             }
           }'''
           with open("app/src/main/AndroidManifest.xml", "w") as f: f.write(manifest.strip())
+          azan_java='''package uz.diyorbektv.obhavo;
+          import android.app.*;
+          import android.content.*;
+          import android.os.Build;
+          import java.util.Calendar;
+          import org.json.JSONObject;
+          public class Azan extends BroadcastReceiver {
+            static int flags() { return PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0); }
+            static long next(int h, int m) {
+              Calendar c = Calendar.getInstance();
+              c.set(Calendar.HOUR_OF_DAY, h); c.set(Calendar.MINUTE, m); c.set(Calendar.SECOND, 0);
+              if (c.getTimeInMillis() <= System.currentTimeMillis() + 30000) c.add(Calendar.DATE, 1);
+              return c.getTimeInMillis();
+            }
+            static void plan(Context c) {
+              try {
+                SharedPreferences p = c.getSharedPreferences("w", 0);
+                AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+                String[] t = p.getString("times", "").split(",");
+                PendingIntent open = PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class), flags());
+                boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
+                for (int i = 0; i < 5; i++) {
+                  PendingIntent pi = PendingIntent.getBroadcast(c, 100 + i, new Intent(c, Azan.class).setAction("FIRE").putExtra("i", i), flags());
+                  am.cancel(pi);
+                  if (!p.getBoolean("az" + i, false) || t.length < 5) continue;
+                  String[] hm = t[i].split(":");
+                  long at = next(Integer.parseInt(hm[0]), Integer.parseInt(hm[1]));
+                  if (exact) am.setAlarmClock(new AlarmManager.AlarmClockInfo(at, open), pi); else am.set(AlarmManager.RTC_WAKEUP, at, pi);
+                }
+                PendingIntent r = PendingIntent.getBroadcast(c, 110, new Intent(c, Azan.class).setAction("PLAN"), flags());
+                if (Build.VERSION.SDK_INT >= 23) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next(0, 30), r); else am.set(AlarmManager.RTC_WAKEUP, next(0, 30), r);
+              } catch (Exception e) {}
+            }
+            @Override public void onReceive(final Context c, Intent in) {
+              if ("FIRE".equals(in.getAction())) {
+                Intent s = new Intent(c, AzanService.class).putExtra("i", in.getIntExtra("i", 0));
+                if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(s); else c.startService(s);
+              }
+              final PendingResult done = goAsync();
+              new Thread(new Runnable() { public void run() {
+                try {
+                  SharedPreferences p = c.getSharedPreferences("w", 0);
+                  JSONObject t = new JSONObject(WeatherWidget.get("https://api.aladhan.com/v1/timings/" + (System.currentTimeMillis() / 1000) + "?latitude=" + p.getString("lat", "40.3758") + "&longitude=" + p.getString("lon", "70.8156") + "&method=99&methodSettings=15.5,null,15&school=1")).getJSONObject("data").getJSONObject("timings");
+                  p.edit().putString("times", t.getString("Fajr") + "," + t.getString("Dhuhr") + "," + t.getString("Asr") + "," + t.getString("Maghrib") + "," + t.getString("Isha")).apply();
+                } catch (Exception e) {}
+                plan(c);
+                done.finish();
+              }}).start();
+            }
+          }'''
+          service_java='''package uz.diyorbektv.obhavo;
+          import android.app.*;
+          import android.content.*;
+          import android.media.*;
+          import android.os.*;
+          import java.io.File;
+          public class AzanService extends Service {
+            MediaPlayer mp;
+            @Override public IBinder onBind(Intent i) { return null; }
+            @Override public int onStartCommand(Intent in, int f, int id) {
+              if (in == null || "STOP".equals(in.getAction())) { stopSelf(); return START_NOT_STICKY; }
+              int i = in.getIntExtra("i", 0);
+              String name = new String[]{"Bomdod", "Peshin", "Asr", "Shom", "Xufton"}[i];
+              Notification.Builder b;
+              if (Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel ch = new NotificationChannel("az", "Azon", 4);
+                ch.setSound(null, null);
+                ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).createNotificationChannel(ch);
+                b = new Notification.Builder(this, "az");
+              } else b = new Notification.Builder(this);
+              PendingIntent stop = PendingIntent.getService(this, 120, new Intent(this, AzanService.class).setAction("STOP"), Azan.flags());
+              b.setSmallIcon(R.drawable.icon).setContentTitle("🕌 " + name + " vaqti bo'ldi").setContentText("To'xtatish uchun bosing").setContentIntent(stop).setDeleteIntent(stop);
+              startForeground(7, b.build());
+              try {
+                if (mp != null) mp.release();
+                mp = new MediaPlayer();
+                mp.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build());
+                mp.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+                File file = new File(getFilesDir(), "az_" + i);
+                if (file.exists()) mp.setDataSource(file.getAbsolutePath());
+                else try {
+                    android.content.res.AssetFileDescriptor a = getAssets().openFd("azon.mp3");
+                    mp.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength());
+                    a.close();
+                  } catch (Exception e) { mp.setDataSource(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)); }
+                mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() { public void onCompletion(MediaPlayer m) { stopSelf(); } });
+                mp.prepare();
+                mp.start();
+              } catch (Exception e) { stopSelf(); }
+              return START_NOT_STICKY;
+            }
+            @Override public void onDestroy() { if (mp != null) mp.release(); mp = null; }
+          }'''
+          for nm, src in (('Azan', azan_java), ('AzanService', service_java)):
+              put('java/uz/diyorbektv/obhavo/' + nm + '.java', src)
           with open("app/src/main/java/uz/diyorbektv/obhavo/MainActivity.java", "w") as f: f.write(main_java.strip())
           with open("app/src/main/java/uz/diyorbektv/obhavo/WeatherWidget.java", "w") as f: f.write(widget_java.strip())
           PY
@@ -352,7 +502,9 @@ jobs:
           "$BUILD_TOOLS/aapt2" compile --dir app/src/main/res -o build/compiled_res/
           "$BUILD_TOOLS/aapt2" link -o build/unsigned.apk -I "$JAR" --manifest app/src/main/AndroidManifest.xml -A app/src/main/assets build/compiled_res/*.flat --java build/gen --auto-add-overlay
 
-          javac -encoding utf-8 -source 1.8 -target 1.8 -bootclasspath "$JAR" -d build/classes build/gen/uz/diyorbektv/obhavo/R.java app/src/main/java/uz/diyorbektv/obhavo/MainActivity.java app/src/main/java/uz/diyorbektv/obhavo/WeatherWidget.java
+          mkdir -p app/src/main/assets
+          if [ -f azon.mp3 ]; then cp azon.mp3 app/src/main/assets/azon.mp3; fi
+          javac -encoding utf-8 -source 1.8 -target 1.8 -bootclasspath "$JAR" -d build/classes build/gen/uz/diyorbektv/obhavo/R.java app/src/main/java/uz/diyorbektv/obhavo/*.java
           "$BUILD_TOOLS/d8" --lib "$JAR" --output build/dex $(find build/classes -name "*.class")
           cd build/dex && zip -u ../unsigned.apk classes.dex && cd ../..
           "$BUILD_TOOLS/zipalign" -f 4 build/unsigned.apk build/aligned.apk
