@@ -128,18 +128,18 @@ jobs:
           def col(i,sz):
               return f'<TextView android:id="@+id/{i}" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="center" android:textColor="#FFFFFF" android:textSize="{sz}sp" android:paddingTop="4dp" android:paddingBottom="4dp"/>'
           put("res/drawable/hl.xml", f'<shape {A}><solid android:color="#CC10A374"/><corners android:radius="10dp"/></shape>')
-          put("res/layout/widget_layout.xml", f'''<LinearLayout {A} android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="10dp" android:background="@drawable/bg_day">
+          put("res/layout/widget_layout.xml", f'''<LinearLayout {A} android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="8dp" android:background="@drawable/bg_day">
           <LinearLayout {row}>
           <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical"><LinearLayout {row}>{clock}{sec}</LinearLayout>{tv("date",16)}</LinearLayout>
           {icons}{tv("temp",36,"--°",'android:textStyle="bold"')}
           </LinearLayout>
-          {line("p1")}
+          {flip("pages",4000,line("p1")+line("p2"))}
           <LinearLayout {row}>{"".join(col(f"d{i}",16) for i in range(4))}</LinearLayout>
+          <LinearLayout {row}>{"".join(col(f"c{i}",19) for i in range(3))}</LinearLayout>
           <LinearLayout {row}>{"".join(col(f"n{i}",15) for i in range(5))}</LinearLayout>
-          {flip("pages",4000,line("p2")+line("p4"))}
           <LinearLayout {row}><TextView android:id="@+id/city" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textColor="#DDEEFF" android:textSize="14sp"/>{tv("refresh",20,"⟳",'android:paddingLeft="16dp" android:paddingRight="4dp"')}</LinearLayout>
           </LinearLayout>''')
-          put("res/xml/widget_info.xml", f'<appwidget-provider {A} android:minWidth="250dp" android:minHeight="180dp" android:updatePeriodMillis="1800000" android:initialLayout="@layout/widget_layout" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>')
+          put("res/xml/widget_info.xml", f'<appwidget-provider {A} android:minWidth="250dp" android:minHeight="250dp" android:updatePeriodMillis="1800000" android:initialLayout="@layout/widget_layout" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>')
 
           main_java='''package uz.diyorbektv.obhavo;
           import android.app.*;
@@ -387,9 +387,11 @@ jobs:
                   if (code.equals("EUR")) eur = rate;
                   if (code.equals("RUB")) rub = rate;
                 }
-                v.setTextViewText(R.id.p4, "💵 " + usd + "  💶 " + eur + "  ₽ " + rub);
+                v.setTextViewText(R.id.c0, "💵 USD\\n" + usd);
+                  v.setTextViewText(R.id.c1, "💶 EUR\\n" + eur);
+                  v.setTextViewText(R.id.c2, "₽ RUB\\n" + rub);
               } catch (Exception e) {
-                v.setTextViewText(R.id.p4, "Valyuta kursi olinmadi");
+                v.setTextViewText(R.id.c1, "Kurs ⟳");
               }
               return v;
             }
